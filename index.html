@@ -275,7 +275,7 @@ const st={view:'today',date:todayK()};
 const cache=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}};
 let col=null,ready=false,mode='local';const dirty=new Set(),tmr={},ver={},qs={};
 function setSync(s){mode=s;$('#sync').textContent={local:'Saved on this device',loading:'Connecting…',slow:'Offline — saving locally',synced:'Synced ✓',saving:'Saving…',error:'Sync problem — kept locally'}[s]||s;if(st.view==='setup'&&!busy())render()}
-function save(id){dirty.add(id);ver[id]=(ver[id]||0)+1;cache();clearTimeout(tmr[id]);tmr[id]=setTimeout(()=>push(id),600)}
+function save(id){dirty.add(id);ver[id]=(ver[id]||0)+1;cache();clearTimeout(tmr[id]);tmr[id]=setTimeout(()=>push(id),600);scheduleSheet()}
 function push(id,retry){
  if(!col||!ready)return;
  const data=id==='settings'?S.settings:id==='notes'?S.notes:S.sessions[id.slice(2)];if(!data)return;
@@ -494,8 +494,79 @@ function viewSetup(){
  for(const l in LIFTS){const x=s.lifts[l]||{},E=liftE1(l);h+=`<div class="g3" style="margin-top:8px"><div><label class="fld" for="w-${l}">${LIFTS[l].n} (${u})</label><input class="in setl" id="w-${l}" data-l="${l}" data-f="w" inputmode="decimal" value="${esc(x.w)}" placeholder="weight"></div><div><label class="fld" for="r-${l}">Reps</label><input class="in setl" id="r-${l}" data-l="${l}" data-f="r" inputmode="numeric" value="${esc(x.r)}" placeholder="5"></div><div><span class="fld" style="display:block;font-size:14px;color:var(--mute);font-weight:600;margin:10px 0 4px">e1RM</span><div class="e1" id="e1-${l}">${E?Math.round(E):'—'}</div></div></div>`}
  h+=`</div><h2 class="sec">Options</h2><div class="card"><div class="g2"><div><label class="fld" for="unit">Units</label><select id="unit" class="sets"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></div><div><label class="fld" for="inc">Round weights to</label><input class="in sets" id="inc" inputmode="decimal" value="${esc(s.inc)}"></div><div><label class="fld" for="restMain">Rest, main lift (s)</label><input class="in sets" id="restMain" inputmode="numeric" value="${esc(s.restMain)}"></div><div><label class="fld" for="restAcc">Rest, accessories (s)</label><input class="in sets" id="restAcc" inputmode="numeric" value="${esc(s.restAcc)}"></div></div>`;
  h+=`<label class="sw"><span>Four-day fallback<br><span class="hint" style="font-weight:400">Keep Mon, Tue, Fri, Sat; skill work moves to the end of Tue and Fri.</span></span><input type="checkbox" id="fourDay" class="sets"${s.fourDay?' checked':''}></label></div>`;
+ h+=`<h2 class="sec">Google Sheet</h2><div class="card"><p style="margin-top:0">Your sets, sessions, e1RMs and lift notes copy into your <a href="${SHEET_URL}">Lifting Log sheet</a> a few seconds after you log. The app rewrites those four tabs each time, so make your own changes on a separate tab.</p><p><b id="sheetst">${esc(sheetMsg)}</b></p><button class="sm" id="sheetnow">Update sheet now</button><label class="sw"><span>Update the sheet automatically</span><input type="checkbox" id="sheetSync"${S.settings.sheetSync===false?'':' checked'}></label></div>`;
  h+=`<h2 class="sec">Your data</h2><div class="card"><p><b>${esc($('#sync').textContent)}</b></p><p class="hint">${col?'Your log is saved to your Claude account, private to you, and syncs between your phone and computer.':'Cloud sync isn’t available in this view, so your log is saved in this browser only. Open the app from its claude.ai link while signed in to sync between devices.'}</p><button class="sm" id="copy">Copy backup to clipboard</button> <span class="toast" id="copied"></span><details><summary>Restore from a backup</summary><textarea id="imp" placeholder="Paste a backup here"></textarea><button class="sm" id="doimp" style="margin-top:8px">Restore (replaces matching days)</button> <span class="toast" id="impmsg"></span></details></div>`;
  return h;
+}
+
+/* ---------- Google Sheet sync ---------- */
+const SHEET_ID='1cAkvcW0KB-OUAJsf_Yc4sUSLf0W_V7ma8VqBEJ_74cE',SHEET_URL='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit',GS='Google Sheets';
+const NAMES={};for(const t in ACC)for(const a of ACC[t])if(!a.lad)NAMES[a.k]=typeof a.n==='function'?'Incline press':a.n;
+for(const k in SKILL)NAMES[k]=SKILL[k][0];
+Object.assign(NAMES,{pulll:'Pull ladder',pushl:'Push ladder',nordic:'Nordic curl negative',hollow:'Hollow-body hold',mobfin:'Mobility finisher',flow:'Mobility flow',walk:'Walk',stretch:'Light stretching',flex:'Flexibility test'});
+const noteName=k=>k.startsWith('main-')?(LIFTS[k.slice(5)]?.n||k):k.startsWith('ladder-')?(k.slice(7)==='pull'?'Pull ladder':'Push ladder'):NAMES[k]||k;
+const r1=x=>Math.round(x*10)/10;
+function sheetTables(){
+ const sets=[],sessions=[];
+ for(const k of sortedKeys){
+  const s=S.sessions[k],d=parse(k),I=info(d),X=build(k),t=dayType(d);
+  const blocks={};for(const b of X.B||[])blocks[b.k]=b;
+  let n=0;
+  for(const ek in s.ex||{}){
+   const rows=s.ex[ek];if(!Array.isArray(rows))continue;const b=blocks[ek];
+   const name=ek==='main'?(LIFTS[s.lift]?.n||'Main lift'):(b?.name||NAMES[ek]||ek);
+   const kind=b?.kind||(ek==='main'?'w':'');
+   rows.forEach((r,i)=>{if(!r.d)return;n++;if(r.w===undefined&&r.r===undefined)return;
+    const w=+r.w||'',rp=+r.r||r.r||'';
+    sets.push([k,t?DAY[t].n:'',I.out?'':MONL[I.m],I.out?'':I.w,name,i+1,w,w?U():'',kind==='t'&&rp?rp+' s':rp,kind==='w'&&w&&+r.r?Math.round(e1(w,+r.r)):'']);
+   });
+  }
+  const best=bestE1(s.ex?.main);
+  if(n||s.notes||s.done)sessions.push([k,t?DAY[t].n:'',s.lift?LIFTS[s.lift].n:'',n,best?`${best.w} × ${best.r}`:'',best?Math.round(best.e):'',s.done?'Yes':'No',s.notes||'']);
+ }
+ const em=[];
+ for(const l in LIFTS){const base=liftE1(l),pts=liftSeries(l),b=pts.reduce((a,p)=>!a||p.e>a.e?p:a,null);
+  em.push([LIFTS[l].n,base?Math.round(base):'',b?Math.round(b.e):'',b?`${b.b.w} × ${b.b.r}`:'',b?b.k:'',base&&b?`${r1((b.e/base-1)*100)}%`:''])}
+ const notes=Object.entries(S.notes).filter(([,v])=>v&&v.trim()).map(([k,v])=>[noteName(k),v]).sort((a,b)=>a[0].localeCompare(b[0]));
+ return[
+  ['Sets',['Date','Day','Month','Week','Exercise','Set','Weight','Unit','Reps or time','e1RM'],sets,'J'],
+  ['Sessions',['Date','Day','Main lift','Sets done','Best main set','Best e1RM','Complete','Session notes'],sessions,'H'],
+  ['e1RM',['Lift','Training e1RM','Best logged e1RM','Best set','Date','Change'],em,'F'],
+  ['Lift notes',['Exercise','Note'],notes,'B']
+ ];
+}
+let sheetT=null,sheetBusy=false,sheetAgain=false,sheetMsg='Updates a few seconds after you log something.';
+function setSheet(m){sheetMsg=m;const el=document.getElementById('sheetst');if(el)el.textContent=m}
+function sheetErr(e){
+ const c=e?.code;
+ if(c==='needs_reauth')return'Google Sheets needs reconnecting: claude.ai → Settings → Connectors.';
+ if(c==='server_not_connected'||c==='selection_required')return'Google Sheets isn’t connected: check claude.ai → Settings → Connectors.';
+ if(c==='not_in_manifest'||c==='approval_required')return'Sheet updates weren’t allowed. Tap “Update sheet now” to allow them.';
+ if(c==='blocked_by_policy')return'Google Sheets isn’t available to this app.';
+ if(c==='tool_error')return'Google Sheets refused the update: '+String(e.message||'').slice(0,160);
+ if(c==='held_export')return e.message||'Connectors can’t run in this view.';
+ if(c==='not_granted'||c==='capability_disabled'||c==='capability_removed')return'Google Sheets isn’t available in this view. Open the app from claude.ai.';
+ if(c==='response_too_large')return'The update was too large for one send.';
+ return'Couldn’t reach Google Sheets. It’ll try again next time you log, or tap “Update sheet now”.';
+}
+function scheduleSheet(){if(S.settings.sheetSync===false)return;clearTimeout(sheetT);sheetT=setTimeout(()=>syncSheet(),6000)}
+async function syncSheet(){
+ if(!col){setSheet('Sheet updates work when the app is opened from claude.ai.');return}
+ if(!ready){setSheet('Waiting for your log to finish loading…');scheduleSheet();return}
+ if(sheetBusy){sheetAgain=true;return}
+ sheetBusy=true;setSheet('Updating sheet…');
+ try{
+  const mcp=await window.claude?.use?.('mcp');
+  if(!mcp){setSheet('Google Sheets isn’t available in this view. Open the app from claude.ai.');return}
+  refreshKeys();
+  for(const[tab,head,rows,last]of sheetTables()){
+   const all=[head,...rows],q=`'${tab}'`;
+   await mcp.callTool(GS,'update_values',{spreadsheetId:SHEET_ID,range:`${q}!A1:${last}${all.length}`,values:all});
+   await mcp.callTool(GS,'batch_clear_values',{spreadsheetId:SHEET_ID,ranges:[`${q}!A${all.length+1}:Z`]});
+  }
+  setSheet('Sheet updated at '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' ✓');
+ }catch(e){setSheet(sheetErr(e))}
+ finally{sheetBusy=false;if(sheetAgain){sheetAgain=false;scheduleSheet()}}
 }
 
 /* ---------- shell ---------- */
@@ -546,7 +617,7 @@ app.addEventListener('input',e=>{
  else if(t.matches('.setl')){const x=S.settings.lifts[t.dataset.l]={...S.settings.lifts[t.dataset.l]};x[t.dataset.f]=t.value.trim();const E=liftE1(t.dataset.l);$('#e1-'+t.dataset.l).textContent=E?Math.round(E):'—';save('settings')}
  else if(t.matches('.sets')&&t.type!=='checkbox'&&t.tagName!=='SELECT'){const v=t.value.trim();S.settings[t.id]=v===''?DEF[t.id]:+v||DEF[t.id];save('settings')}
 });
-app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}});
+app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}else if(t.id==='sheetSync'){S.settings.sheetSync=t.checked;save('settings');if(t.checked)syncSheet()}});
 app.addEventListener('click',e=>{
  const t=e.target;
  const ok=t.closest('.ok');
@@ -572,6 +643,7 @@ app.addEventListener('click',e=>{
  if(u){S.settings.lifts={...S.settings.lifts,[u.dataset.l]:{w:u.dataset.w,r:u.dataset.r}};save('settings');u.outerHTML='<span class="toast">Saved ✓ — targets updated</span>';setTimeout(render,900);return}
  const rg=t.closest('[data-rung]');
  if(rg){const l=rg.dataset.rung;S.settings.rungs={...S.settings.rungs,[l]:Math.max(1,Math.min(5,(S.settings.rungs[l]||1)+ +rg.dataset.d))};save('settings');render();return}
+ if(t.id==='sheetnow'){clearTimeout(sheetT);syncSheet();return}
  if(t.id==='copy'){navigator.clipboard.writeText(JSON.stringify({app:'lift2027',v:1,settings:S.settings,sessions:S.sessions,notes:S.notes})).then(()=>$('#copied').textContent='Copied ✓',()=>$('#copied').textContent='Copy blocked here — select all in the restore box instead');return}
  if(t.id==='doimp'){try{const x=JSON.parse($('#imp').value);if(x.app!=='lift2027')throw 0;if(x.settings){S.settings={...structuredClone(DEF),...x.settings};save('settings')}if(x.notes){S.notes={...S.notes,...x.notes};save('notes')}let n=0;for(const k in x.sessions||{}){if(/^\d{4}-\d\d-\d\d$/.test(k)){S.sessions[k]=x.sessions[k];save('s-'+k);n++}}$('#impmsg').textContent=`Restored ${n} days ✓`}catch(err){$('#impmsg').textContent='That doesn’t look like a backup from this app.'}return}
 });
