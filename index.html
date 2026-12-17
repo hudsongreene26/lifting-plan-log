@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>2027 Lifting Log</title>
 <meta name="claude:search" content="A phone-friendly workout tracker for a 52-week, five-day lifting and calisthenics plan. It shows each day's session with target weights worked out from estimated one-rep maxes, lets you log sets, reps, holds and notes, and charts strength progress over the year. Bold red header like a gym plate, set-by-set logging rows, rest timer, plan calendar. Similar to a training log, lifting journal or gym workout app.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,13 +15,15 @@
 --red:var(--ink);--redd:var(--ink);--blue:var(--ink);--yel:var(--ink);--grn:var(--ink);--cal:var(--ink)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+#scroller{flex:1;overflow-y:auto;overflow-x:clip;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
 h1,h2,h3,.big{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--mute);outline-offset:2px}
-.wrap{max-width:720px;margin:0 auto;padding:0 16px}
-header{background:var(--ink);color:var(--bg);padding:14px 0 12px}
+.wrap{max-width:720px;margin:0 auto;padding:0 max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left))}
+header{background:var(--ink);color:var(--bg);padding:calc(16px + env(safe-area-inset-top)) 0 14px;border-radius:0 0 22px 22px}
 .meta{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;opacity:.95}
 #sync{font-weight:500;white-space:nowrap}
 .datenav{display:flex;align-items:center;gap:6px;margin:6px 0 10px}
@@ -125,11 +127,11 @@ select,.in{width:100%;height:46px;border:1px solid var(--line);background:var(--
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-weight:600}
 .sw input{width:26px;height:26px;accent-color:var(--red)}
 .hint{font-size:14px;color:var(--mute);margin:6px 0}
-nav#tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav#tabs a{display:grid;place-items:center;min-height:60px;text-decoration:none;color:var(--mute);font-weight:600;font-size:14px;gap:0}
-nav#tabs a svg{width:24px;height:24px}
-nav#tabs a[aria-current=page]{color:var(--redd)}
-#timer{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(70px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:28px;padding:6px 6px 6px 18px;display:flex;align-items:center;gap:8px;z-index:6;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+nav#tabs{flex:none;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:6px max(12px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));z-index:5}
+nav#tabs a{display:grid;place-items:center;align-content:center;min-height:58px;text-decoration:none;color:var(--mute);font-weight:600;font-size:14px;gap:4px;border-radius:14px}
+nav#tabs a svg{width:26px;height:26px}
+nav#tabs a[aria-current=page]{color:var(--ink);background:var(--field)}
+#timer{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + max(14px,env(safe-area-inset-bottom)));background:var(--ink);color:var(--bg);border-radius:28px;padding:6px 6px 6px 18px;display:flex;align-items:center;gap:8px;z-index:6;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #timer[hidden]{display:none}
 #timer .big{font-size:30px;min-width:70px}
 #timer button{border:0;border-radius:20px;min-height:40px;padding:0 12px;background:color-mix(in srgb,var(--bg) 20%,transparent);color:var(--bg);font-weight:700}
@@ -139,6 +141,7 @@ nav#tabs a[aria-current=page]{color:var(--redd)}
 </style>
 </head>
 <body>
+<div id="scroller">
 <header>
  <div class="wrap">
   <div class="meta"><span id="crumb">2027 lifting plan</span><span id="sync">Loading…</span></div>
@@ -151,6 +154,7 @@ nav#tabs a[aria-current=page]{color:var(--redd)}
  </div>
 </header>
 <main class="wrap" id="app"><p>Loading your plan…</p></main>
+</div>
 <div id="timer" hidden role="status"><span class="big" id="tval">2:00</span><button id="tplus">+30s</button><button id="tclose" aria-label="Stop rest timer">✕</button></div>
 <nav id="tabs">
  <a href="#today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>Today</a>
@@ -384,7 +388,7 @@ function blockHTML(b,k,s,t){
  if(b.sub)h+=`<p class="note">${esc(b.sub)}</p>`;
  if(b.note)h+=`<p class="note">${esc(b.note)}</p>`;
  if(b.kind==='c'){const on=!!s?.ex?.[b.k]?.[0]?.d;return h+`<button class="check" aria-pressed="${on}"><i>${on?OK:''}</i>${esc(b.label)}</button></section>`}
- if(b.kind==='note')return h+`<textarea class="exnote" aria-label="${esc(b.name)} results" placeholder="Sit-and-reach, hip flexor, shoulder reach…">${esc(s?.ex?.[b.k]?.[0]?.t||'')}</textarea></section>`;
+ if(b.kind==='note')return h+`<textarea class="exnote" aria-label="${esc(b.name)} results">${esc(s?.ex?.[b.k]?.[0]?.t||'')}</textarea></section>`;
  const rows=rowsFor(b,k,s);
  if(b.main&&!liftE1(b.lift)&&b.groups.some(g=>g.p))h+=`<p class="note">Add your test results in <a href="#setup">Setup</a> to see target weights.</p>`;
  if(b.main&&!b.groups.length)h+=`<p class="note">Pick a few easy movements and stay around RPE 6.</p>`;
@@ -393,7 +397,7 @@ function blockHTML(b,k,s,t){
  const L=b.main?lastFor('main#'+b.lift,k):lastFor(b.k,k);
  const last=L?`Last ${MON[parse(L.k).getMonth()]} ${parse(L.k).getDate()}: ${L.rows.map(r=>(+r.w?r.w+'×':'')+(r.r||'—')).join(', ')}`:'';
  h+=`<div class="exf"><button class="sm add">+ Set</button><button class="sm rm" ${rows.length?'':'disabled'}>− Set</button><span class="last">${esc(last)}</span></div>`;
- const nk=noteKey(b);h+=`<label class="lnl" for="ln-${b.k}">${b.main?esc(LIFTS[b.lift].n):'Exercise'} notes · carry over to future workouts</label><textarea class="lnote" id="ln-${b.k}" data-nk="${nk}" rows="1" placeholder="Seat height, grip, cues, what to try next time…">${esc(S.notes[nk]||'')}</textarea>`;
+ const nk=noteKey(b);h+=`<label class="lnl" for="ln-${b.k}">${b.main?esc(LIFTS[b.lift].n):'Exercise'} notes · carry over to future workouts</label><textarea class="lnote" id="ln-${b.k}" data-nk="${nk}" rows="1">${esc(S.notes[nk]||'')}</textarea>`;
  if(b.main&&b.test){const best=bestE1(s?.ex?.main);h+=best?`<div class="best">Best today: ${best.w} × ${best.r} → e1RM <b>${Math.round(best.e)} ${U()}</b><button class="sm usee1" data-l="${b.lift}" data-w="${best.w}" data-r="${best.r}">Use as my e1RM</button></div>`:`<p class="note">Tick your test set and its e1RM will show here, ready to save.</p>`}
  return h+'</section>';
 }
@@ -411,7 +415,7 @@ function viewToday(){
  if(X.notes.length)h+=`<ul class="notes">${X.notes.map(([a,b])=>`<li><b>${esc(a)}.</b> ${esc(b)}</li>`).join('')}</ul>`;
  if(X.t==='CAL')h+=`<section class="ex"><div class="exh"><h3>Warm-up</h3></div>${warmHTML('CAL')}</section>`;
  h+=X.B.map(b=>blockHTML(b,k,s,X.t)).join('');
- h+=`<section class="ex"><div class="exh"><h3>Session notes</h3></div><textarea id="snotes" aria-label="Session notes" placeholder="How it felt, sleep, anything to remember">${esc(s?.notes||'')}</textarea><button class="cta${s?.done?' done':''}" id="finish">${s?.done?'Session complete ✓':'Finish session'}</button></section>`;
+ h+=`<section class="ex"><div class="exh"><h3>Session notes</h3></div><textarea id="snotes" aria-label="Session notes">${esc(s?.notes||'')}</textarea><button class="cta${s?.done?' done':''}" id="finish">${s?.done?'Session complete ✓':'Finish session'}</button></section>`;
  return h;
 }
 
@@ -516,13 +520,14 @@ function render(){
  if(st.view==='progress')drawCharts();
  document.querySelectorAll('.lnote').forEach(grow);
 }
-function go(v,date){if(date)st.date=date;if(v&&v!==st.view){st.view=v;if(location.hash!=='#'+v)location.hash=v;scrollTo(0,0)}render()}
-const route=()=>{const h=location.hash.slice(1);st.view=['today','plan','progress','setup'].includes(h)?h:'today';render();scrollTo(0,0)};
+function toTop(){$('#scroller').scrollTop=0}
+function go(v,date){if(date)st.date=date;if(v&&v!==st.view){st.view=v;if(location.hash!=='#'+v)location.hash=v;toTop()}render()}
+const route=()=>{const h=location.hash.slice(1);st.view=['today','plan','progress','setup'].includes(h)?h:'today';render();toTop()};
 addEventListener('hashchange',route);
-$('#totoday').onclick=()=>{st.date=todayK();go('today');scrollTo(0,0)};
+$('#totoday').onclick=()=>{st.date=todayK();go('today');toTop()};
 $('#prev').onclick=()=>{st.date=key(addD(parse(st.date),-1));if(st.view!=='today')go('today');else render()};
 $('#next').onclick=()=>{st.date=key(addD(parse(st.date),1));if(st.view!=='today')go('today');else render()};
-document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const v=b.dataset.go;go('today',v==='today'?todayK():v);scrollTo(0,0)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const v=b.dataset.go;go('today',v==='today'?todayK():v);toTop()});
 
 /* ---------- logging events ---------- */
 function readBlock(sec){return[...sec.querySelectorAll('.row')].map(r=>{const w=r.querySelector('input.w'),rr=r.querySelector('input.r');return{w:w?w.value.trim():'',r:rr.value.trim(),d:r.querySelector('.ok').getAttribute('aria-pressed')==='true'?1:0}})}
