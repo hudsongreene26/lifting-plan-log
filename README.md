@@ -2,7 +2,7 @@
 
 A phone-friendly workout tracker for my 2027 lifting plan: five training days a week for 52 weeks, with every main lift worked out as a percentage of an estimated 1-rep max (e1RM = weight × (1 + reps ÷ 30)).
 
-**Live app:** https://claude.ai/artifact/UxnUrd2pEkinjaZgkXAehh (open while signed in to claude.ai; add it to your home screen from the browser's Share menu).
+**Live app:** https://hudsongreene26.github.io/lifting-plan-log/ — on iPhone, open it in Safari, then Share → Add to Home Screen to use it full-screen like an app.
 
 ## What it does
 
@@ -10,17 +10,24 @@ A phone-friendly workout tracker for my 2027 lifting plan: five training days a 
 - **Lift notes** — one note per exercise that carries over to every future workout with that lift.
 - **Plan** — month-by-month prescriptions, key dates, ladder rungs and quarterly skill targets.
 - **Progress** — e1RM chart per lift, a year calendar of logged days, ladder rungs and best skill holds.
-- **Google Sheet** — a few seconds after each change, the app rewrites the Sets, Sessions, e1RM and Lift notes tabs of a "Lifting Log" Google Sheet through the Google Sheets connector (one-way, app → sheet).
-- **Setup** — test sets for each lift, units and rounding, rest times, four-day fallback, backup and restore.
+- **Setup** — test sets for each lift, units and rounding, rest times, four-day fallback, Google Sheet sync, backup and restore.
 
 ## How it's built
 
-The whole app is a single file, [`index.html`](index.html): plain HTML, CSS and JavaScript, no build step.
+- [`index.html`](index.html) is the whole app: plain HTML, CSS and JavaScript, no build step, hosted on GitHub Pages.
+- The log is always kept in the browser, so the app works offline.
+- [`apps-script/Code.gs`](apps-script/Code.gs) is a small Google Apps Script attached to my Lifting Log Google Sheet. The app sends each change to it. It keeps the full log in a hidden `_data` tab (which is how the phone and laptop stay in sync) and rewrites the Sets, Sessions, e1RM and Lift notes tabs to read. It needs no paid service.
 
-Data saves to the owner's Claude account through the artifact's `db` capability, so it syncs between phone and computer. Opened anywhere else (for example, straight from this repo), it still works but saves only to that browser's local storage.
+## Setting up sync (once)
+
+1. Open the Lifting Log sheet → Extensions → Apps Script, and paste in `apps-script/Code.gs`.
+2. Change `PUT-YOUR-PASSPHRASE-HERE` to a passphrase you make up, and save.
+3. Deploy → New deployment → Web app. Execute as **Me**, who has access **Anyone**. Copy the Web app URL.
+4. In the app: Setup → Sync with Google Sheet → paste the URL and passphrase → Connect. Repeat on each device.
+
+The passphrase is never stored in this repo; each device keeps it in its own browser storage.
 
 ## Updating
 
-1. Edit `index.html`.
-2. Update the claude.ai artifact with the new file (the link stays the same).
-3. Commit and push here.
+Edit `index.html`, commit and push. GitHub Pages republishes within a minute or two, and the app picks it up the next time it's opened.
+If `apps-script/Code.gs` changes, paste it into Apps Script again and use Deploy → Manage deployments → edit → New version, so the URL stays the same.

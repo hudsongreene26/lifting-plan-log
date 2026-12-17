@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>2027 Lifting Log</title>
-<meta name="claude:search" content="A phone-friendly workout tracker for a 52-week, five-day lifting and calisthenics plan. It shows each day's session with target weights worked out from estimated one-rep maxes, lets you log sets, reps, holds and notes, and charts strength progress over the year. Bold red header like a gym plate, set-by-set logging rows, rest timer, plan calendar. Similar to a training log, lifting journal or gym workout app.">
+<meta name="description" content="A phone-friendly tracker for a 52-week lifting and calisthenics plan.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lifting Log">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -273,14 +280,61 @@ let S={settings:structuredClone(DEF),sessions:{},notes:{}};
 try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c){S.settings={...structuredClone(DEF),...c.settings};S.sessions=c.sessions||{};S.notes=c.notes||{}}}catch(e){}
 const st={view:'today',date:todayK()};
 const cache=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}};
-let col=null,ready=false,mode='local';const dirty=new Set(),tmr={},ver={},qs={};
-function setSync(s){mode=s;$('#sync').textContent={local:'Saved on this device',loading:'Connecting…',slow:'Offline — saving locally',synced:'Synced ✓',saving:'Saving…',error:'Sync problem — kept locally'}[s]||s;if(st.view==='setup'&&!busy())render()}
-function save(id){dirty.add(id);ver[id]=(ver[id]||0)+1;cache();clearTimeout(tmr[id]);tmr[id]=setTimeout(()=>push(id),600);scheduleSheet()}
-function push(id,retry){
- if(!col||!ready)return;
- const data=id==='settings'?S.settings:id==='notes'?S.notes:S.sessions[id.slice(2)];if(!data)return;
- const v=ver[id];setSync('saving');
- qs[id]=(qs[id]||Promise.resolve()).then(()=>col.doc(id).set(JSON.parse(JSON.stringify(data)))).then(()=>{if(ver[id]===v)dirty.delete(id);if(![...dirty].length)setSync('synced')},e=>{if(!retry&&(e?.code==='unavailable'))setTimeout(()=>push(id,1),1500+Math.random()*1000);else setSync('error')});
+/* sync with the Google Sheet's Apps Script (see apps-script/Code.gs) */
+const CONN='lift2027-conn',DIRTY='lift2027-dirty';
+let conn={url:'',key:''};try{conn={...conn,...JSON.parse(localStorage.getItem(CONN)||'{}')}}catch(e){}
+let ready=false,mode='local',since=0,sheetUrl='',pulling=false,pushing=false,again=false,pushT=null;
+const dirty=new Set((()=>{try{return JSON.parse(localStorage.getItem(DIRTY)||'[]')}catch(e){return[]}})()),ver={};
+const saveDirty=()=>{try{localStorage.setItem(DIRTY,JSON.stringify([...dirty]))}catch(e){}};
+const SYNC={local:'Saved on this device',loading:'Syncing…',synced:'Synced ✓',saving:'Saving…',offline:'Offline — will sync when back online',passcode:'Wrong passphrase',not_set_up:'Sync script needs its passphrase set',error:'Sync problem — saved on this device'};
+function setSync(s){mode=s;$('#sync').textContent=SYNC[s]||s;const el=document.getElementById('syncst');if(el)el.textContent=SYNC[s]||s}
+const docFor=id=>id==='settings'?S.settings:id==='notes'?S.notes:id.startsWith('s-')?S.sessions[id.slice(2)]:null;
+function apply(id,v){
+ if(!v||typeof v!=='object')return false;
+ if(id==='notes'){if(JSON.stringify(v)!==JSON.stringify(S.notes)){S.notes=v;return true}}
+ else if(id==='settings'){if(JSON.stringify(v)!==JSON.stringify(S.settings)){S.settings={...structuredClone(DEF),...v};return true}}
+ else if(id.startsWith('s-')&&/^\d{4}-\d\d-\d\d$/.test(id.slice(2))){const k=id.slice(2);if(JSON.stringify(v)!==JSON.stringify(S.sessions[k])){S.sessions[k]=v;return true}}
+ return false;
+}
+async function api(body){
+ const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),30000);
+ try{
+  const r=await fetch(conn.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,key:conn.key}),redirect:'follow',signal:ac.signal});
+  return await r.json();
+ }finally{clearTimeout(tm)}
+}
+async function pull(full){
+ if(!conn.url||pulling)return null;pulling=true;if(!ready)setSync('loading');
+ try{
+  const r=await api({action:'pull',since:full||!ready?0:Math.max(0,since-120000)});
+  if(!r||!r.ok){setSync(r?.error in SYNC?r.error:'error');return r}
+  if(typeof r.sheet==='string'&&r.sheet.startsWith('https://'))sheetUrl=r.sheet;
+  let ch=false;
+  for(const d of r.docs||[]){if(dirty.has(d.id))continue;if(apply(String(d.id),d.data))ch=true}
+  since=+r.now||Date.now();
+  const first=!ready;ready=true;
+  if(ch){cache();softRender()}
+  setSync(dirty.size?'saving':'synced');
+  if(first&&dirty.size)flush();
+  return r;
+ }catch(e){setSync('offline');return null}
+ finally{pulling=false}
+}
+function save(id){dirty.add(id);ver[id]=(ver[id]||0)+1;saveDirty();cache();if(conn.url){if(ready)setSync('saving');clearTimeout(pushT);pushT=setTimeout(flush,1500)}}
+async function flush(){
+ if(!conn.url||!ready)return;
+ if(pushing){again=true;return}
+ const ids=[...dirty];if(!ids.length){setSync('synced');return}
+ pushing=true;setSync('saving');
+ const vs={},docs=[];for(const id of ids){vs[id]=ver[id];const d=docFor(id);if(d)docs.push({id,data:d})}
+ try{
+  refreshKeys();
+  const r=await api({action:'push',docs,tables:S.settings.sheetSync===false?[]:sheetTables()});
+  if(!r||!r.ok){setSync(r?.error in SYNC?r.error:'error');return}
+  for(const id of ids)if(ver[id]===vs[id])dirty.delete(id);
+  saveDirty();setSync(dirty.size?'saving':'synced');
+ }catch(e){setSync('offline')}
+ finally{pushing=false;if(again){again=false;clearTimeout(pushT);pushT=setTimeout(flush,1500)}}
 }
 const sess=k=>S.sessions[k];
 function ensure(k){
@@ -494,13 +548,15 @@ function viewSetup(){
  for(const l in LIFTS){const x=s.lifts[l]||{},E=liftE1(l);h+=`<div class="g3" style="margin-top:8px"><div><label class="fld" for="w-${l}">${LIFTS[l].n} (${u})</label><input class="in setl" id="w-${l}" data-l="${l}" data-f="w" inputmode="decimal" value="${esc(x.w)}" placeholder="weight"></div><div><label class="fld" for="r-${l}">Reps</label><input class="in setl" id="r-${l}" data-l="${l}" data-f="r" inputmode="numeric" value="${esc(x.r)}" placeholder="5"></div><div><span class="fld" style="display:block;font-size:14px;color:var(--mute);font-weight:600;margin:10px 0 4px">e1RM</span><div class="e1" id="e1-${l}">${E?Math.round(E):'—'}</div></div></div>`}
  h+=`</div><h2 class="sec">Options</h2><div class="card"><div class="g2"><div><label class="fld" for="unit">Units</label><select id="unit" class="sets"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></div><div><label class="fld" for="inc">Round weights to</label><input class="in sets" id="inc" inputmode="decimal" value="${esc(s.inc)}"></div><div><label class="fld" for="restMain">Rest, main lift (s)</label><input class="in sets" id="restMain" inputmode="numeric" value="${esc(s.restMain)}"></div><div><label class="fld" for="restAcc">Rest, accessories (s)</label><input class="in sets" id="restAcc" inputmode="numeric" value="${esc(s.restAcc)}"></div></div>`;
  h+=`<label class="sw"><span>Four-day fallback<br><span class="hint" style="font-weight:400">Keep Mon, Tue, Fri, Sat; skill work moves to the end of Tue and Fri.</span></span><input type="checkbox" id="fourDay" class="sets"${s.fourDay?' checked':''}></label></div>`;
- h+=`<h2 class="sec">Google Sheet</h2><div class="card"><p style="margin-top:0">Your sets, sessions, e1RMs and lift notes copy into your <a href="${SHEET_URL}">Lifting Log sheet</a> a few seconds after you log. The app rewrites those four tabs each time, so make your own changes on a separate tab.</p><p><b id="sheetst">${esc(sheetMsg)}</b></p><button class="sm" id="sheetnow">Update sheet now</button><label class="sw"><span>Update the sheet automatically</span><input type="checkbox" id="sheetSync"${S.settings.sheetSync===false?'':' checked'}></label></div>`;
- h+=`<h2 class="sec">Your data</h2><div class="card"><p><b>${esc($('#sync').textContent)}</b></p><p class="hint">${col?'Your log is saved to your Claude account, private to you, and syncs between your phone and computer.':'Cloud sync isn’t available in this view, so your log is saved in this browser only. Open the app from its claude.ai link while signed in to sync between devices.'}</p><button class="sm" id="copy">Copy backup to clipboard</button> <span class="toast" id="copied"></span><details><summary>Restore from a backup</summary><textarea id="imp" placeholder="Paste a backup here"></textarea><button class="sm" id="doimp" style="margin-top:8px">Restore (replaces matching days)</button> <span class="toast" id="impmsg"></span></details></div>`;
+ const on=!!conn.url,repo='https://github.com/hudsongreene26/lifting-plan-log/blob/main/apps-script/Code.gs';
+ h+=`<h2 class="sec">Sync with Google Sheet</h2><div class="card"><p style="margin-top:0">Saves your log to your own Google Sheet, so your phone and laptop stay in step and the sheet’s Sets, Sessions, e1RM and Lift notes tabs fill in as you train.</p><p><b id="syncst">${esc(SYNC[mode]||'')}</b></p>`;
+ if(on)h+=`${sheetUrl?`<p><a href="${esc(sheetUrl)}" target="_blank" rel="noopener">Open your sheet</a></p>`:''}<div class="exf" style="margin-top:0"><button class="sm" id="syncnow">Sync now</button><button class="sm" id="disc">Disconnect this device</button></div><label class="sw"><span>Update the readable tabs<br><span class="hint" style="font-weight:400">Sets, Sessions, e1RM and Lift notes. Anything typed in those tabs gets overwritten.</span></span><input type="checkbox" id="sheetSync"${S.settings.sheetSync===false?'':' checked'}></label>`;
+ else h+=`<label class="fld" for="gsurl">Web app URL</label><input class="in" id="gsurl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"><label class="fld" for="gskey">Passphrase</label><input class="in" id="gskey" type="password" autocomplete="off"><button class="cta" id="connect">Connect</button><details><summary>How to set it up (about 5 minutes, once)</summary><ol><li>Open your Lifting Log sheet in Google Sheets on a computer, then Extensions → Apps Script.</li><li>Delete what’s in Code.gs and paste in <a href="${repo}" target="_blank" rel="noopener">this script</a>.</li><li>Change <b>PUT-YOUR-PASSPHRASE-HERE</b> to a passphrase you make up (not a real password), then save.</li><li>Deploy → New deployment → gear icon → Web app. Execute as <b>Me</b>, who has access <b>Anyone</b>. Deploy and allow access.</li><li>Copy the Web app URL and paste it above with your passphrase. Do the same once on each device.</li></ol></details>`;
+ h+=`</div><h2 class="sec">Your data</h2><div class="card"><p class="hint" style="margin-top:0">${on?'Your log lives in your Google Sheet and is also kept on this device, so it works offline and catches up when you’re back online.':'Until you connect a sheet, your log is saved in this browser only. Add the app to your Home Screen so iPhone keeps it, and copy a backup now and then.'}</p><button class="sm" id="copy">Copy backup to clipboard</button> <span class="toast" id="copied"></span><details><summary>Restore from a backup</summary><textarea id="imp" placeholder="Paste a backup here"></textarea><button class="sm" id="doimp" style="margin-top:8px">Restore (replaces matching days)</button> <span class="toast" id="impmsg"></span></details></div>`;
  return h;
 }
 
-/* ---------- Google Sheet sync ---------- */
-const SHEET_ID='1cAkvcW0KB-OUAJsf_Yc4sUSLf0W_V7ma8VqBEJ_74cE',SHEET_URL='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit',GS='Google Sheets';
+/* ---------- Google Sheet tabs ---------- */
 const NAMES={};for(const t in ACC)for(const a of ACC[t])if(!a.lad)NAMES[a.k]=typeof a.n==='function'?'Incline press':a.n;
 for(const k in SKILL)NAMES[k]=SKILL[k][0];
 Object.assign(NAMES,{pulll:'Pull ladder',pushl:'Push ladder',nordic:'Nordic curl negative',hollow:'Hollow-body hold',mobfin:'Mobility finisher',flow:'Mobility flow',walk:'Walk',stretch:'Light stretching',flex:'Flexibility test'});
@@ -529,46 +585,12 @@ function sheetTables(){
   em.push([LIFTS[l].n,base?Math.round(base):'',b?Math.round(b.e):'',b?`${b.b.w} × ${b.b.r}`:'',b?b.k:'',base&&b?`${r1((b.e/base-1)*100)}%`:''])}
  const notes=Object.entries(S.notes).filter(([,v])=>v&&v.trim()).map(([k,v])=>[noteName(k),v]).sort((a,b)=>a[0].localeCompare(b[0]));
  return[
-  ['Sets',['Date','Day','Month','Week','Exercise','Set','Weight','Unit','Reps or time','e1RM'],sets,'J'],
-  ['Sessions',['Date','Day','Main lift','Sets done','Best main set','Best e1RM','Complete','Session notes'],sessions,'H'],
-  ['e1RM',['Lift','Training e1RM','Best logged e1RM','Best set','Date','Change'],em,'F'],
-  ['Lift notes',['Exercise','Note'],notes,'B']
+  ['Sets',['Date','Day','Month','Week','Exercise','Set','Weight','Unit','Reps or time','e1RM'],sets],
+  ['Sessions',['Date','Day','Main lift','Sets done','Best main set','Best e1RM','Complete','Session notes'],sessions],
+  ['e1RM',['Lift','Training e1RM','Best logged e1RM','Best set','Date','Change'],em],
+  ['Lift notes',['Exercise','Note'],notes]
  ];
 }
-let sheetT=null,sheetBusy=false,sheetAgain=false,sheetMsg='Updates a few seconds after you log something.';
-function setSheet(m){sheetMsg=m;const el=document.getElementById('sheetst');if(el)el.textContent=m}
-function sheetErr(e){
- const c=e?.code;
- if(c==='needs_reauth')return'Google Sheets needs reconnecting: claude.ai → Settings → Connectors.';
- if(c==='server_not_connected'||c==='selection_required')return'Google Sheets isn’t connected: check claude.ai → Settings → Connectors.';
- if(c==='not_in_manifest'||c==='approval_required')return'Sheet updates weren’t allowed. Tap “Update sheet now” to allow them.';
- if(c==='blocked_by_policy')return'Google Sheets isn’t available to this app.';
- if(c==='tool_error')return'Google Sheets refused the update: '+String(e.message||'').slice(0,160);
- if(c==='held_export')return e.message||'Connectors can’t run in this view.';
- if(c==='not_granted'||c==='capability_disabled'||c==='capability_removed')return'Google Sheets isn’t available in this view. Open the app from claude.ai.';
- if(c==='response_too_large')return'The update was too large for one send.';
- return'Couldn’t reach Google Sheets. It’ll try again next time you log, or tap “Update sheet now”.';
-}
-function scheduleSheet(){if(S.settings.sheetSync===false)return;clearTimeout(sheetT);sheetT=setTimeout(()=>syncSheet(),6000)}
-async function syncSheet(){
- if(!col){setSheet('Sheet updates work when the app is opened from claude.ai.');return}
- if(!ready){setSheet('Waiting for your log to finish loading…');scheduleSheet();return}
- if(sheetBusy){sheetAgain=true;return}
- sheetBusy=true;setSheet('Updating sheet…');
- try{
-  const mcp=await window.claude?.use?.('mcp');
-  if(!mcp){setSheet('Google Sheets isn’t available in this view. Open the app from claude.ai.');return}
-  refreshKeys();
-  for(const[tab,head,rows,last]of sheetTables()){
-   const all=[head,...rows],q=`'${tab}'`;
-   await mcp.callTool(GS,'update_values',{spreadsheetId:SHEET_ID,range:`${q}!A1:${last}${all.length}`,values:all});
-   await mcp.callTool(GS,'batch_clear_values',{spreadsheetId:SHEET_ID,ranges:[`${q}!A${all.length+1}:Z`]});
-  }
-  setSheet('Sheet updated at '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' ✓');
- }catch(e){setSheet(sheetErr(e))}
- finally{sheetBusy=false;if(sheetAgain){sheetAgain=false;scheduleSheet()}}
-}
-
 /* ---------- shell ---------- */
 const busy=()=>{const a=document.activeElement;return a&&$('#app').contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)};
 let pending=false;
@@ -617,7 +639,7 @@ app.addEventListener('input',e=>{
  else if(t.matches('.setl')){const x=S.settings.lifts[t.dataset.l]={...S.settings.lifts[t.dataset.l]};x[t.dataset.f]=t.value.trim();const E=liftE1(t.dataset.l);$('#e1-'+t.dataset.l).textContent=E?Math.round(E):'—';save('settings')}
  else if(t.matches('.sets')&&t.type!=='checkbox'&&t.tagName!=='SELECT'){const v=t.value.trim();S.settings[t.id]=v===''?DEF[t.id]:+v||DEF[t.id];save('settings')}
 });
-app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}else if(t.id==='sheetSync'){S.settings.sheetSync=t.checked;save('settings');if(t.checked)syncSheet()}});
+app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}else if(t.id==='sheetSync'){S.settings.sheetSync=t.checked;save('settings')}});
 app.addEventListener('click',e=>{
  const t=e.target;
  const ok=t.closest('.ok');
@@ -643,7 +665,13 @@ app.addEventListener('click',e=>{
  if(u){S.settings.lifts={...S.settings.lifts,[u.dataset.l]:{w:u.dataset.w,r:u.dataset.r}};save('settings');u.outerHTML='<span class="toast">Saved ✓ — targets updated</span>';setTimeout(render,900);return}
  const rg=t.closest('[data-rung]');
  if(rg){const l=rg.dataset.rung;S.settings.rungs={...S.settings.rungs,[l]:Math.max(1,Math.min(5,(S.settings.rungs[l]||1)+ +rg.dataset.d))};save('settings');render();return}
- if(t.id==='sheetnow'){clearTimeout(sheetT);syncSheet();return}
+ if(t.id==='connect'){const u=$('#gsurl').value.trim(),k=$('#gskey').value;
+  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){$('#syncst').textContent='That doesn’t look like an Apps Script web app URL.';return}
+  if(!k){$('#syncst').textContent='Enter your passphrase.';return}
+  conn={url:u,key:k};ready=false;$('#syncst').textContent='Connecting…';
+  pull(true).then(r=>{if(r&&r.ok){try{localStorage.setItem(CONN,JSON.stringify(conn))}catch(e){}for(const id of['settings','notes',...Object.keys(S.sessions).map(k=>'s-'+k)])if(docFor(id)&&!r.docs.some(d=>d.id===id))dirty.add(id);saveDirty();flush();render()}else{conn={url:'',key:''};ready=false;$('#syncst').textContent=r?(SYNC[r.error]||'The script answered with an error.'):'Couldn’t reach that URL. Check it and that the deployment allows Anyone.'}});return}
+ if(t.id==='syncnow'){pull().then(()=>flush());return}
+ if(t.id==='disc'){if(t.dataset.sure){conn={url:'',key:''};ready=false;try{localStorage.removeItem(CONN)}catch(e){}setSync('local');render()}else{t.dataset.sure=1;t.textContent='Tap again to disconnect'}return}
  if(t.id==='copy'){navigator.clipboard.writeText(JSON.stringify({app:'lift2027',v:1,settings:S.settings,sessions:S.sessions,notes:S.notes})).then(()=>$('#copied').textContent='Copied ✓',()=>$('#copied').textContent='Copy blocked here — select all in the restore box instead');return}
  if(t.id==='doimp'){try{const x=JSON.parse($('#imp').value);if(x.app!=='lift2027')throw 0;if(x.settings){S.settings={...structuredClone(DEF),...x.settings};save('settings')}if(x.notes){S.notes={...S.notes,...x.notes};save('notes')}let n=0;for(const k in x.sessions||{}){if(/^\d{4}-\d\d-\d\d$/.test(k)){S.sessions[k]=x.sessions[k];save('s-'+k);n++}}$('#impmsg').textContent=`Restored ${n} days ✓`}catch(err){$('#impmsg').textContent='That doesn’t look like a backup from this app.'}return}
 });
@@ -656,39 +684,11 @@ $('#tplus').onclick=()=>{tEnd=Math.max(tEnd,Date.now())+30000;$('#timer').classL
 $('#tclose').onclick=()=>{clearInterval(tInt);$('#timer').hidden=true};
 
 /* ---------- boot ---------- */
-function start(d){if(d?.view)st.view=d.view;if(d?.date)st.date=d.date;if(location.hash)route();else render()}
-window.claude?.hot?.snapshot?.(()=>({view:st.view,date:st.date}));
-window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
-setSync('local');
-(async()=>{
- try{
-  if(!window.claude?.use)return;
-  setSync('loading');
-  const [d,u]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
-  const id=d&&u?await u.id():null;
-  if(!id){setSync('local');return}
-  col=d.collection('data/users/'+id);
-  const tm=setTimeout(()=>{if(!ready)setSync('slow')},10000);
-  col.onSnapshot(snap=>{
-   let ch=false;const seen=new Set();
-   for(const x of snap.docs){
-    seen.add(x.id);const v=x.data();if(!v||dirty.has(x.id))continue;
-    if(x.id==='notes'){if(JSON.stringify(v)!==JSON.stringify(S.notes)){S.notes=structuredClone(v);ch=true}}
-    else if(x.id==='settings'){if(JSON.stringify(v)!==JSON.stringify(S.settings)){S.settings={...structuredClone(DEF),...structuredClone(v)};ch=true}}
-    else if(x.id.startsWith('s-')){const k=x.id.slice(2);if(JSON.stringify(v)!==JSON.stringify(S.sessions[k])){S.sessions[k]=structuredClone(v);ch=true}}
-   }
-   for(const c of snap.docChanges())if(c.type==='removed'&&c.doc.id.startsWith('s-')&&!dirty.has(c.doc.id)){delete S.sessions[c.doc.id.slice(2)];ch=true}
-   if(!snap.metadata.fromCache&&!ready){
-    ready=true;clearTimeout(tm);setSync('synced');
-    for(const k in S.sessions)if(!seen.has('s-'+k)&&trained(S.sessions[k]))dirty.add('s-'+k);
-    if(!seen.has('notes')&&Object.values(S.notes).some(Boolean))dirty.add('notes');
-    if(!seen.has('settings')&&S.settings.lifts&&Object.values(S.settings.lifts).some(x=>x.w))dirty.add('settings');
-    [...dirty].forEach(i=>push(i));
-   }
-   if(ch){cache();softRender()}
-  },()=>{clearTimeout(tm);setSync('error')});
- }catch(e){setSync('local')}
-})();
+if(location.hash)route();else render();
+if(conn.url){pull(true);setInterval(()=>{if(document.visibilityState==='visible'){pull();if(dirty.size)flush()}},30000)}
+else setSync('local');
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&conn.url){pull();if(dirty.size)flush()}});
+addEventListener('online',()=>{if(conn.url){pull();flush()}});
 }
 </script>
 </body>
