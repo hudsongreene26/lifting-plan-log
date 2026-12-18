@@ -1,4 +1,6 @@
 /**
+ * @OnlyCurrentDoc  (limits this script to the one sheet it's attached to)
+ *
  * 2027 Lifting Log — sync script for your Google Sheet.
  *
  * Setup (once):
