@@ -243,7 +243,7 @@ const LAD={
 const SKILL={hs:['Handstand',['Wall hold 30 s','Freestanding 5–10 s','Freestanding 15–20 s','Freestanding 20–30 s'],'t'],fl:['Front lever',['Tuck 10 s','Tuck 15 s','Advanced tuck 5–8 s','Advanced tuck 10 s'],'t'],pl:['Planche',['Lean 15 s','Lean 25 s','Tuck planche 3–5 s','Tuck planche 8 s'],'t'],ls:['L-sit',['Tuck L-sit 15 s','One leg extended 10 s','L-sit 20 s','L-sit 30 s'],'t'],pis:['Pistol squat',['Box pistol 3 × 5','Lower box 3 × 5','Assisted full pistol 3 × 3','Full pistol 3 × 3'],'b']};
 const TRACK=[['Pull-up',['Assisted 3 × 5, negatives','First strict reps, sets of 3–5','Strict sets of 5–8','Strict sets of 8–10']],['Dip',['Assisted 3 × 5, negatives','Strict sets of 3','Strict sets of 5–6','Strict sets of 8']]];
 const FLEX=['2027-01-07','2027-04-29','2027-08-26','2027-12-23'];
-const KEYDATES=[['2027-01-04','Jan 4–10','Baseline tests; flexibility baseline Thu Jan 7'],['2027-02-22','Feb 22–28','Deload'],['2027-04-26','Apr 26–May 2','Deload; flexibility retest Thu Apr 29'],['2027-06-21','Jun 21–27','Strength and calisthenics test week'],['2027-06-28','Jun 28–Jul 4','Deload'],['2027-08-23','Aug 23–29','Deload; flexibility retest Thu Aug 26'],['2027-10-18','Oct 18–24','Strength and calisthenics test week'],['2027-10-25','Oct 25–31','Deload'],['2027-12-20','Dec 20–26','Full retest against January; flexibility Thu Dec 23'],['2027-12-27','Dec 27–Jan 2','Deload and year-end review']];
+const KEYDATES=[['2027-01-04','Baseline tests; flexibility baseline on Thursday'],['2027-02-22','Deload'],['2027-04-26','Deload; flexibility retest on Thursday'],['2027-06-21','Strength and calisthenics test week'],['2027-06-28','Deload'],['2027-08-23','Deload; flexibility retest on Thursday'],['2027-10-18','Strength and calisthenics test week'],['2027-10-25','Deload'],['2027-12-20','Full retest against January; flexibility on Thursday'],['2027-12-27','Deload and year-end review']];
 const WARM={
  LA:{ramp:[[0,8],[40,5],[60,3],[75,2],[85,1]],drills:'90/90 switches, ankle rocks, banded walks, heel-elevated goblet squats'},
  LB:{ramp:[[0,8],[40,5],[60,3],[75,2],[85,1]],drills:'Dowel hip hinges, banded good mornings, Cossack squats, planks'},
@@ -253,17 +253,31 @@ const WARM={
 };
 
 /* ---------- dates ---------- */
-const P0=new Date(2027,0,4),PLAST=new Date(2027,11,27);
+/* P0 is the plan's own week 1 (the dates the plan was written for). The real calendar
+   starts at settings.start and skipped weeks push every later week back. */
+const P0=new Date(2027,0,4),WK=6048e5;
 const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const key=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parse=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c)};
 const fmt=d=>`${DOW[(d.getDay()+6)%7]}, ${MON[d.getMonth()]} ${d.getDate()}`;
 const todayK=()=>key(new Date());
+const monOf=d=>addD(d,-((d.getDay()+6)%7));
+let PM=null,pmSig='';
+function pmap(){
+ const st0=S.settings.start||DEF.start,sk=Array.isArray(S.settings.skip)?S.settings.skip:[],sig=st0+'|'+sk.join(',');
+ if(PM&&sig===pmSig)return PM;
+ const start=monOf(parse(st0)),want=new Set(sk),skip=new Set(),cal=[],idx={};
+ for(let d=start,g=0;cal.length<52&&g<200;d=addD(d,7),g++){const k=key(d);if(want.has(k))skip.add(k);else{idx[k]=cal.length;cal.push(k)}}
+ pmSig=sig;PM={start,cal,idx,skip,end:addD(parse(cal[51]),6)};return PM;
+}
+const planIdx=pk=>Math.round((parse(pk)-P0)/WK);          // plan date (2027 Monday) -> week index
+const calMon=i=>parse(pmap().cal[i]);                       // week index -> real Monday
 function info(d){
- const dow=(d.getDay()+6)%7,mon=addD(d,-dow);
- if(mon<P0||mon>PLAST)return{out:1,dow,mon,pre:mon<P0};
- const m=mon.getMonth(),w=Math.floor((mon.getDate()-1)/7)+1;
- return{m,w,dow,mon};
+ const dow=(d.getDay()+6)%7,mon=monOf(d),k=key(mon),M=pmap();
+ if(M.skip.has(k))return{out:1,skip:1,dow,mon};
+ const i=M.idx[k];if(i===undefined)return{out:1,dow,mon,pre:mon<M.start};
+ const pm=addD(P0,i*7);
+ return{m:pm.getMonth(),w:Math.floor((pm.getDate()-1)/7)+1,dow,mon,i,pk:key(addD(pm,dow))};
 }
 function dayType(d){
  const I=info(d);if(I.out)return null;
@@ -274,7 +288,7 @@ function dayType(d){
 }
 
 /* ---------- state & storage ---------- */
-const DEF={unit:'lb',inc:5,bar:45,fourDay:false,restMain:180,restAcc:90,rungs:{pull:1,push:1},lifts:{squat:{w:'',r:''},bench:{w:'',r:''},deadlift:{w:'',r:''},ohp:{w:'',r:''}}};
+const DEF={start:'2026-12-21',skip:[],unit:'lb',inc:5,bar:45,fourDay:false,restMain:180,restAcc:90,rungs:{pull:1,push:1},lifts:{squat:{w:'',r:''},bench:{w:'',r:''},deadlift:{w:'',r:''},ohp:{w:'',r:''}}};
 const LS='lift2027-cache';
 let S={settings:structuredClone(DEF),sessions:{},notes:{}};
 try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c){S.settings={...structuredClone(DEF),...c.settings};S.sessions=c.sessions||{};S.notes=c.notes||{}}}catch(e){}
@@ -392,7 +406,7 @@ function build(k){
   B.push({k:'mobfin',name:'Mobility finisher',rx:'10 minutes',kind:'c',label:'Did the 10-minute finisher'});
  }else if(t==='MOB'){
   B.push({k:'flow',name:'Mobility flow',rx:'20 minutes',kind:'c',label:'Did the 20-minute flow'});
-  if(FLEX.includes(k))B.push({k:'flex',name:'Flexibility test',rx:FLEX[0]===k?'Baseline: record your results':'Retest: compare with January',kind:'note',tag:['Test','red']});
+  if(FLEX.includes(I.pk))B.push({k:'flex',name:'Flexibility test',rx:FLEX[0]===I.pk?'Baseline: record your results':'Retest: compare with January',kind:'note',tag:['Test','red']});
  }else if(t==='REST'){
   B.push({k:'walk',name:'Walk',rx:'30+ minutes',kind:'c',label:'Walked 30+ minutes'});
   B.push({k:'stretch',name:'Light stretching',rx:'Easy, a few minutes',kind:'c',label:'Stretched'});
@@ -461,33 +475,38 @@ function bestE1(rows){let b=null;for(const r of rows||[])if(r.d&&+r.w>0&&+r.r>0)
 function viewToday(){
  const k=st.date,d=parse(k),X=build(k),s=sess(k);
  if(X.out){
-  const pre=X.I.pre,days=Math.round((P0-parse(todayK()))/864e5);
-  return`<div class="hero"><p class="sub" style="margin:0">${pre?'Your plan starts':'The plan year is over'}</p><h2 class="big">${pre?'Mon, Jan 4':'Well done'}</h2><p>${pre?(days>0?`${days} days to go. Week 1 is the baseline test week: you’ll work up to a hard set of 5 on squat, bench, deadlift and overhead press, and the app turns those into your training weights.`:''):'Head to Progress to see your year.'}</p>${pre?`<button class="cta" data-go="2027-01-04">Preview week 1</button><a class="cta ghost" style="display:grid;place-items:center;text-decoration:none" href="#setup">Set up units and options</a>`:''}</div>`;
+  const M=pmap(),I=X.I,today=parse(todayK());
+  if(I.skip){const nx=M.cal.find(c=>parse(c)>I.mon);return`<div class="hero"><p class="sub" style="margin:0">Week off</p><h2 class="big">Skipped</h2><p>This week is skipped, so the plan ${nx?`picks up again on ${fmt(parse(nx))}`:'is finished'}. It now ends ${fmt(M.end)}, ${M.end.getFullYear()}.</p><button class="cta ghost" data-skip="${key(I.mon)}">Undo — train this week</button></div>`}
+  const pre=I.pre,days=Math.round((M.start-today)/864e5);
+  return`<div class="hero"><p class="sub" style="margin:0">${pre?'Your plan starts':'The plan year is over'}</p><h2 class="big">${pre?fmt(M.start):'Well done'}</h2><p>${pre?(days>0?`${days} day${days===1?'':'s'} to go. Week 1 is the baseline test week: you’ll work up to a hard set of 5 on squat, bench, deadlift and overhead press, and the app turns those into your training weights.`:''):'Head to Progress to see your year.'}</p>${pre?`<button class="cta" data-go="${key(M.start)}">Preview week 1</button><a class="cta ghost" style="display:grid;place-items:center;text-decoration:none" href="#setup">Set up units and options</a>`:''}</div>`;
  }
+
  const lift=X.D.lift;
  let h=`<div class="title"><h2>${esc(X.D.n)}${lift?' · '+esc(LIFTS[lift].n):''}</h2></div><p class="sub">${esc(X.D.s)}</p>`;
  if(X.notes.length)h+=`<ul class="notes">${X.notes.map(([a,b])=>`<li><b>${esc(a)}.</b> ${esc(b)}</li>`).join('')}</ul>`;
  if(X.t==='CAL')h+=`<section class="ex"><div class="exh"><h3>Warm-up</h3></div>${warmHTML('CAL')}</section>`;
  h+=X.B.map(b=>blockHTML(b,k,s,X.t)).join('');
  h+=`<section class="ex"><div class="exh"><h3>Session notes</h3></div><textarea id="snotes" aria-label="Session notes">${esc(s?.notes||'')}</textarea><button class="cta${s?.done?' done':''}" id="finish">${s?.done?'Session complete ✓':'Finish session'}</button></section>`;
+ const M=pmap(),nEnd=addD(M.end,7);
+ h+=`<div class="card skipcard"><p class="hint" style="margin-top:0">Away this week? Skip it and week ${X.I.i+1} of 52 moves to next Monday. Every later week moves back one, so the plan ends ${fmt(nEnd)}, ${nEnd.getFullYear()}.</p><button class="sm" data-skip="${key(X.I.mon)}">Skip this week</button></div>`;
  return h;
 }
 
 /* ---------- rendering: plan ---------- */
 function viewPlan(){
  const tk=todayK(),ti=info(parse(tk));
- let h=`<h2 class="sec" style="margin-top:4px">The week</h2><div class="card"><table><tbody>${[['Mon','LA'],['Tue','UA'],['Wed','CAL'],['Thu','MOB'],['Fri','LB'],['Sat','UB'],['Sun','REST']].map(([d,t])=>`<tr><td><b>${d}</b></td><td>${DAY[t].n}</td><td style="color:var(--mute)">${DAY[t].s}</td></tr>`).join('')}</tbody></table><p class="hint">In November, Saturday becomes a second calisthenics day.${S.settings.fourDay?' Four-day fallback is on: Wednesday is off and skill work moves to Tuesday and Friday.':''}</p></div>`;
+ let h=`<h2 class="sec" style="margin-top:4px">The week</h2><div class="card"><table><tbody>${[['Mon','LA'],['Tue','UA'],['Wed','CAL'],['Thu','MOB'],['Fri','LB'],['Sat','UB'],['Sun','REST']].map(([d,t])=>`<tr><td><b>${d}</b></td><td>${DAY[t].n}</td><td style="color:var(--mute)">${DAY[t].s}</td></tr>`).join('')}</tbody></table><p class="hint">Week 1 starts ${fmt(pmap().start)}, ${pmap().start.getFullYear()} and the plan ends ${fmt(pmap().end)}, ${pmap().end.getFullYear()}${pmap().skip.size?` (${pmap().skip.size} week${pmap().skip.size>1?'s':''} skipped)`:''}. Months below are plan months, so dates shift if you skip a week.</p><p class="hint">In plan month November, Saturday becomes a second calisthenics day.${S.settings.fourDay?' Four-day fallback is on: Wednesday is off and skill work moves to Tuesday and Friday.':''}</p></div>`;
  h+=`<h2 class="sec">Month by month</h2>`;
  for(let m=0;m<12;m++){
   h+=`<div class="card"><div class="mh"><h3>${MONL[m]}</h3><span class="tag ${STRM.has(m)&&m!==10?'red':'soft'}">${BLOCK[m]}</span></div>`;
   MAIN[m].forEach((wk,i)=>{
-   const w=i+1,mon=new Date(2027,m,1+((8-new Date(2027,m,1).getDay())%7)+i*7),dl=DL[m+'-'+w];
+   const w=i+1,mon=calMon(planIdx(key(new Date(2027,m,1+((8-new Date(2027,m,1).getDay())%7)+i*7)))),dl=DL[m+'-'+w];
    const now=!ti.out&&ti.m===m&&ti.w===w;
    h+=`<button class="mrow${now?' now':''}" data-go="${key(mon)}"><b>Wk ${w}</b><span>${esc(wk.t)}</span><small>${MON[mon.getMonth()]} ${mon.getDate()}${dl?' · Deadlift: '+esc(dl.t):''}</small></button>`;
   });
   h+='</div>';
  }
- h+=`<h2 class="sec">Key dates</h2><div class="card">${KEYDATES.map(([k,d,t])=>`<button class="mrow${k<=tk&&tk<key(addD(parse(k),7))?' now':''}" data-go="${k}"><b style="grid-column:1/-1">${d}</b><small style="grid-column:1/-1">${esc(t)}</small></button>`).join('')}</div>`;
+ h+=`<h2 class="sec">Key dates</h2><div class="card">${KEYDATES.map(([pk,t])=>{const a=calMon(planIdx(pk)),b=addD(a,6),k=key(a);return[k,`${MON[a.getMonth()]} ${a.getDate()}–${a.getMonth()===b.getMonth()?'':MON[b.getMonth()]+' '}${b.getDate()}`,t]}).map(([k,d,t])=>`<button class="mrow${k<=tk&&tk<key(addD(parse(k),7))?' now':''}" data-go="${k}"><b style="grid-column:1/-1">${d}</b><small style="grid-column:1/-1">${esc(t)}</small></button>`).join('')}</div>`;
  h+=`<h2 class="sec">Ladders</h2><div class="card"><p class="hint" style="margin-top:0">Move up a rung when you hit the target two sessions in a row. Add weight only at rung 5.</p><table><thead><tr><th>Rung</th><th>Pull</th><th>Push</th></tr></thead><tbody>${[0,1,2,3,4].map(i=>`<tr><td><b>${i+1}</b></td><td>${LAD.pull[i]}</td><td>${LAD.push[i]}</td></tr>`).join('')}</tbody></table></div>`;
  h+=`<h2 class="sec">Skill targets by quarter</h2><div class="card scroll"><table><thead><tr><th>Skill</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th></tr></thead><tbody>${[...TRACK,...Object.values(SKILL).map(s=>[s[0],s[1]])].map(([n,a])=>`<tr><td><b>${n}</b></td>${a.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
  return h;
@@ -502,7 +521,7 @@ function liftSeries(l){
 function viewProgress(){
  const tk=todayK();let n=0,sets=0,planned=0;
  for(const k of sortedKeys){const s=S.sessions[k];if(trained(s))n++;for(const a of Object.values(s.ex||{}))sets+=a.filter(r=>r.d).length}
- for(let d=new Date(P0);key(d)<=tk&&d<=addD(PLAST,6);d=addD(d,1)){const t=dayType(d);if(t&&DAY[t].c!=='rest')planned++}
+ for(let d=new Date(pmap().start);key(d)<=tk&&d<=pmap().end;d=addD(d,1)){const t=dayType(d);if(t&&DAY[t].c!=='rest')planned++}
  let h=`<div class="stats" style="margin-top:4px"><div class="stat"><div class="big">${n}</div><span>sessions logged</span></div><div class="stat"><div class="big">${planned}</div><span>planned so far</span></div><div class="stat"><div class="big">${sets}</div><span>sets done</span></div></div>`;
  h+=`<h2 class="sec">Estimated 1-rep max</h2>`;
  for(const l in LIFTS){
@@ -511,14 +530,18 @@ function viewProgress(){
   h+=`<div class="lift"><div class="exh"><h3>${LIFTS[l].n}</h3><span class="tag ${LIFTS[l].c}">${pts.length} logged</span></div><div class="nums"><div><div class="big">${best?Math.round(best.e):'—'}</div><span class="hint">best e1RM${best?`, ${best.b.w} × ${best.b.r}`:''}</span></div><div><div class="big" style="color:var(--mute)">${base?Math.round(base):'—'}</div><span class="hint">training e1RM</span></div>${diff!=null?`<div class="${diff>=0?'up':'down'}">${diff>=0?'+':''}${diff.toFixed(1)}%</div>`:''}</div>${pts.length?`<svg class="ch" data-l="${l}" role="img" aria-label="${LIFTS[l].n} e1RM over time"></svg>`:`<p class="hint">Tick main-lift sets on ${DAY[Object.keys(DAY).find(t=>DAY[t].lift===l)].n} days to build this chart.</p>`}${best&&Math.round(best.e)!==Math.round(base)?`<button class="sm usee1" data-l="${l}" data-w="${best.b.w}" data-r="${best.b.r}">Use ${Math.round(best.e)} ${u} as training e1RM</button>`:''}</div>`;
  }
  h+=`<h2 class="sec">Your year</h2><div class="card"><div class="cal">`;
- for(let m=0;m<12;m++){
-  h+=`<span>${MON[m]}</span>`;const dim=new Date(2027,m+1,0).getDate();
+ {const M=pmap();let y=M.start.getFullYear(),m=M.start.getMonth(),first=true;
+ while(y<M.end.getFullYear()||(y===M.end.getFullYear()&&m<=M.end.getMonth())){
+  if(m===0||first)h+=`<b style="grid-column:1/-1;margin-top:${first?0:6}px">${y}</b>`;first=false;
+  h+=`<span>${MON[m]}</span>`;const dim=new Date(y,m+1,0).getDate();
   for(let i=1;i<=31;i++){
    if(i>dim){h+='<span></span>';continue}
-   const d=new Date(2027,m,i),k=key(d),t=dayType(d),s=sess(k),c=t?DAY[t].c:'rest';
+   const d=new Date(y,m,i),k=key(d),t=dayType(d),s=sess(k),c=t?DAY[t].c:'rest';
    h+=`<button data-go="${k}" class="${c==='rest'?'rest ':''}${trained(s)?'did ':''}${k===tk?'today':''}" style="--c:var(--${c==='rest'?'mute':c})" aria-label="${fmt(d)}${t?' '+DAY[t].n:''}${trained(s)?', done':''}"></button>`;
   }
- }
+  if(++m>11){m=0;y++}
+ }}
+
  h+=`</div><div class="legend">${[['Logged','ink'],['Training day','line']].map(([a,c])=>`<span><i style="--c:var(--${c})"></i>${a}</span>`).join('')}</div><p class="hint">Faded squares are rest days. Tap one to open it.</p></div>`;
  const q=Math.max(0,Math.min(3,Math.floor((info(parse(tk)).m??0)/3)));
  h+=`<h2 class="sec">Ladders</h2><div class="card">${['pull','push'].map(l=>{const r=S.settings.rungs[l]||1;return`<div class="rung"><span class="big">${r}</span><div><b>${l==='pull'?'Pull':'Push'} ladder</b><br><span class="hint">${esc(LAD[l][r-1])}</span></div><button data-rung="${l}" data-d="-1" aria-label="Down a rung">−</button><button data-rung="${l}" data-d="1" aria-label="Up a rung">+</button></div>`}).join('')}</div>`;
@@ -529,11 +552,11 @@ function drawCharts(){
  document.querySelectorAll('svg.ch').forEach(svg=>{
   const l=svg.dataset.l,pts=liftSeries(l),base=liftE1(l),W=svg.clientWidth||300,H=150,pad={l:40,r:10,t:10,b:22};
   const vals=pts.map(p=>p.e).concat(base?[base]:[]);let lo=Math.min(...vals),hi=Math.max(...vals);if(hi-lo<10){lo-=5;hi+=5}
-  const t0=+new Date(2027,0,1),t1=+new Date(2027,11,31);
+  const t0=+pmap().start,t1=+pmap().end;
   const X=k=>pad.l+(parse(k)-t0)/(t1-t0)*(W-pad.l-pad.r),Y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b);
   const c=`var(--${LIFTS[l].c})`;
   let g=`<text x="${pad.l-6}" y="${Y(hi)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${Math.round(hi)}</text><text x="${pad.l-6}" y="${Y(lo)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${Math.round(lo)}</text>`;
-  [0,3,6,9].forEach(m=>{const x=X(key(new Date(2027,m,1)));g+=`<line x1="${x}" x2="${x}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--line)"/><text x="${x+2}" y="${H-6}" font-size="12" fill="var(--mute)">${MON[m]}</text>`});
+  [0,3,6,9].forEach(m=>{const dd=new Date(2027,m,1);if(dd<t0||dd>t1)return;const x=X(key(dd));g+=`<line x1="${x}" x2="${x}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--line)"/><text x="${x+2}" y="${H-6}" font-size="12" fill="var(--mute)">${MON[m]}</text>`});
   if(base)g+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(base)}" y2="${Y(base)}" stroke="var(--mute)" stroke-dasharray="4 4"/>`;
   g+=`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${pts.map(p=>X(p.k)+','+Y(p.e)).join(' ')}"/>`+pts.map(p=>`<circle cx="${X(p.k)}" cy="${Y(p.e)}" r="3.5" fill="${c}"/>`).join('');
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
@@ -546,6 +569,9 @@ function viewSetup(){
  const s=S.settings,u=s.unit;
  let h=`<h2 class="sec" style="margin-top:4px">Training maxes</h2><div class="card"><p class="hint" style="margin-top:0">Enter your test set for each lift (from January test week). The app works out e1RM = weight × (1 + reps ÷ 30) and every percentage in the plan comes from it.</p>`;
  for(const l in LIFTS){const x=s.lifts[l]||{},E=liftE1(l);h+=`<div class="g3" style="margin-top:8px"><div><label class="fld" for="w-${l}">${LIFTS[l].n} (${u})</label><input class="in setl" id="w-${l}" data-l="${l}" data-f="w" inputmode="decimal" value="${esc(x.w)}" placeholder="weight"></div><div><label class="fld" for="r-${l}">Reps</label><input class="in setl" id="r-${l}" data-l="${l}" data-f="r" inputmode="numeric" value="${esc(x.r)}" placeholder="5"></div><div><span class="fld" style="display:block;font-size:14px;color:var(--mute);font-weight:600;margin:10px 0 4px">e1RM</span><div class="e1" id="e1-${l}">${E?Math.round(E):'—'}</div></div></div>`}
+ {const M=pmap(),sk=[...M.skip];
+ h+=`</div><h2 class="sec">Schedule</h2><div class="card"><label class="fld" for="pstart" style="margin-top:0">Week 1 starts (Monday)</label><input class="in" type="date" id="pstart" value="${esc(key(M.start))}"><p class="hint">Week 1 is the test week. The plan ends ${fmt(M.end)}, ${M.end.getFullYear()}. Logged workouts stay on the dates you did them.</p>`;
+ h+=sk.length?`<p style="margin-bottom:4px"><b>Skipped weeks</b></p>${sk.map(k=>`<div class="exf" style="margin-top:6px;align-items:center;justify-content:space-between"><span>Week of ${fmt(parse(k))}</span><button class="sm" data-skip="${k}">Undo</button></div>`).join('')}`:`<p class="hint">Missing a week? Open it on Today and tap “Skip this week”. Every later week moves back one.</p>`;}
  h+=`</div><h2 class="sec">Options</h2><div class="card"><div class="g2"><div><label class="fld" for="unit">Units</label><select id="unit" class="sets"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></div><div><label class="fld" for="inc">Round weights to</label><input class="in sets" id="inc" inputmode="decimal" value="${esc(s.inc)}"></div><div><label class="fld" for="restMain">Rest, main lift (s)</label><input class="in sets" id="restMain" inputmode="numeric" value="${esc(s.restMain)}"></div><div><label class="fld" for="restAcc">Rest, accessories (s)</label><input class="in sets" id="restAcc" inputmode="numeric" value="${esc(s.restAcc)}"></div></div>`;
  h+=`<label class="sw"><span>Four-day fallback<br><span class="hint" style="font-weight:400">Keep Mon, Tue, Fri, Sat; skill work moves to the end of Tue and Fri.</span></span><input type="checkbox" id="fourDay" class="sets"${s.fourDay?' checked':''}></label></div>`;
  const on=!!conn.url,repo='https://github.com/hudsongreene26/lifting-plan-log/blob/main/apps-script/Code.gs';
@@ -600,7 +626,7 @@ function header(){
  const d=parse(st.date),I=info(d);
  $('#totoday').hidden=st.date===todayK();
  $('#dateh').textContent=st.date===todayK()?'Today · '+fmt(d).split(', ')[1]:fmt(d);
- $('#crumb').textContent=I.out?'2027 lifting plan':`${MONL[I.m]} · Week ${I.w} · ${BLOCK[I.m]}`;
+ $('#crumb').textContent=I.skip?'Week off':I.out?'2027 lifting plan':`${MONL[I.m]} · Week ${I.w} · ${BLOCK[I.m]}`;
  const mon=addD(d,-((d.getDay()+6)%7));
  $('#week').innerHTML=[0,1,2,3,4,5,6].map(i=>{const x=addD(mon,i),k=key(x),t=dayType(x);return`<button data-go="${k}" aria-current="${k===st.date}" class="${trained(sess(k))?'did':''}" aria-label="${fmt(x)}${t?', '+DAY[t].n:''}"><small>${DOW[i]}</small><b>${x.getDate()}</b><small>${t?SHORT[t]:''}</small></button>`}).join('');
  document.querySelectorAll('nav#tabs a').forEach(a=>a.setAttribute('aria-current',a.getAttribute('href')==='#'+st.view?'page':'false'));
@@ -639,7 +665,7 @@ app.addEventListener('input',e=>{
  else if(t.matches('.setl')){const x=S.settings.lifts[t.dataset.l]={...S.settings.lifts[t.dataset.l]};x[t.dataset.f]=t.value.trim();const E=liftE1(t.dataset.l);$('#e1-'+t.dataset.l).textContent=E?Math.round(E):'—';save('settings')}
  else if(t.matches('.sets')&&t.type!=='checkbox'&&t.tagName!=='SELECT'){const v=t.value.trim();S.settings[t.id]=v===''?DEF[t.id]:+v||DEF[t.id];save('settings')}
 });
-app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}else if(t.id==='sheetSync'){S.settings.sheetSync=t.checked;save('settings')}});
+app.addEventListener('change',e=>{const t=e.target;if(t.matches('select.sets')){const was=S.settings.unit;S.settings.unit=t.value;if(was!==t.value){S.settings.inc=t.value==='kg'?2.5:5;S.settings.bar=t.value==='kg'?20:45}save('settings');render()}else if(t.id==='fourDay'){S.settings.fourDay=t.checked;save('settings');header()}else if(t.id==='sheetSync'){S.settings.sheetSync=t.checked;save('settings')}else if(t.id==='pstart'&&t.value){const m=monOf(parse(t.value));S.settings.start=key(m);S.settings.skip=(S.settings.skip||[]).filter(k=>parse(k)>=m);save('settings');render()}});
 app.addEventListener('click',e=>{
  const t=e.target;
  const ok=t.closest('.ok');
@@ -665,6 +691,11 @@ app.addEventListener('click',e=>{
  if(u){S.settings.lifts={...S.settings.lifts,[u.dataset.l]:{w:u.dataset.w,r:u.dataset.r}};save('settings');u.outerHTML='<span class="toast">Saved ✓ — targets updated</span>';setTimeout(render,900);return}
  const rg=t.closest('[data-rung]');
  if(rg){const l=rg.dataset.rung;S.settings.rungs={...S.settings.rungs,[l]:Math.max(1,Math.min(5,(S.settings.rungs[l]||1)+ +rg.dataset.d))};save('settings');render();return}
+ const sb=t.closest('[data-skip]');
+ if(sb){const k=sb.dataset.skip,cur=Array.isArray(S.settings.skip)?S.settings.skip:[];
+  if(cur.includes(k)){S.settings.skip=cur.filter(x=>x!==k);save('settings');render();return}
+  if(!sb.dataset.sure){sb.dataset.sure=1;sb.textContent='Tap again to skip this week';return}
+  S.settings.skip=[...cur,k].sort();save('settings');render();toTop();return}
  if(t.id==='connect'){const u=$('#gsurl').value.trim(),k=$('#gskey').value;
   if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){$('#syncst').textContent='That doesn’t look like an Apps Script web app URL.';return}
   if(!k){$('#syncst').textContent='Enter your passphrase.';return}
