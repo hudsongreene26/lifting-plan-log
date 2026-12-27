@@ -352,8 +352,27 @@ async function flush(){
 }
 const sess=k=>S.sessions[k];
 function ensure(k){
- if(!S.sessions[k]){const d=parse(k),t=dayType(d);S.sessions[k]={date:k,type:t,lift:DAY[t]?.lift||null,ex:{},notes:'',done:false}}
+ const o=S.sessions[k];
+ if(!o||(!trained(o)&&!o.notes&&!Object.keys(o.ex||{}).length)){const d=parse(k),t=dayType(d);S.sessions[k]={date:k,type:t,lift:DAY[t]?.lift||null,ex:{},notes:'',done:false}}
  return S.sessions[k];
+}
+/* Reset blanks each logged day instead of deleting it, so the blank syncs over the old copy
+   in the sheet and on other devices. The previous state stays on this device for Undo. */
+const UNDO='lift2027-undo';
+const hasUndo=()=>{try{return!!localStorage.getItem(UNDO)}catch(e){return false}};
+function resetAll(){
+ try{localStorage.setItem(UNDO,JSON.stringify({sessions:S.sessions,notes:S.notes,lifts:S.settings.lifts,rungs:S.settings.rungs}))}catch(e){return false}
+ for(const k of Object.keys(S.sessions)){const o=S.sessions[k];S.sessions[k]={date:k,type:o.type||null,lift:o.lift||null,ex:{},notes:'',done:false};save('s-'+k)}
+ S.notes={};save('notes');
+ S.settings={...S.settings,lifts:structuredClone(DEF.lifts),rungs:{...DEF.rungs}};save('settings');
+ return true;
+}
+function undoReset(){
+ const u=JSON.parse(localStorage.getItem(UNDO));
+ for(const k in u.sessions){S.sessions[k]=u.sessions[k];save('s-'+k)}
+ S.notes={...S.notes,...u.notes};save('notes');
+ S.settings={...S.settings,lifts:u.lifts,rungs:u.rungs};save('settings');
+ localStorage.removeItem(UNDO);
 }
 const trained=s=>!!s&&(s.done||Object.values(s.ex||{}).some(a=>a.some(r=>r.d)));
 const e1=(w,r)=>w*(1+r/30);
@@ -578,7 +597,7 @@ function viewSetup(){
  h+=`<h2 class="sec">Sync with Google Sheet</h2><div class="card"><p style="margin-top:0">Saves your log to your own Google Sheet, so your phone and laptop stay in step and the sheet’s Sets, Sessions, e1RM and Lift notes tabs fill in as you train.</p><p><b id="syncst">${esc(SYNC[mode]||'')}</b></p>`;
  if(on)h+=`${sheetUrl?`<p><a href="${esc(sheetUrl)}" target="_blank" rel="noopener">Open your sheet</a></p>`:''}<div class="exf" style="margin-top:0"><button class="sm" id="syncnow">Sync now</button><button class="sm" id="disc">Disconnect this device</button></div><label class="sw"><span>Update the readable tabs<br><span class="hint" style="font-weight:400">Sets, Sessions, e1RM and Lift notes. Anything typed in those tabs gets overwritten.</span></span><input type="checkbox" id="sheetSync"${S.settings.sheetSync===false?'':' checked'}></label>`;
  else h+=`<label class="fld" for="gsurl">Web app URL</label><input class="in" id="gsurl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"><label class="fld" for="gskey">Passphrase</label><input class="in" id="gskey" type="password" autocomplete="off"><button class="cta" id="connect">Connect</button><details><summary>How to set it up (about 5 minutes, once)</summary><ol><li>Open your Lifting Log sheet in Google Sheets on a computer, then Extensions → Apps Script.</li><li>Delete what’s in Code.gs and paste in <a href="${repo}" target="_blank" rel="noopener">this script</a>.</li><li>Change <b>PUT-YOUR-PASSPHRASE-HERE</b> to a passphrase you make up (not a real password), then save.</li><li>Deploy → New deployment → gear icon → Web app. Execute as <b>Me</b>, who has access <b>Anyone</b>. Deploy and allow access.</li><li>Copy the Web app URL and paste it above with your passphrase. Do the same once on each device.</li></ol></details>`;
- h+=`</div><h2 class="sec">Your data</h2><div class="card"><p class="hint" style="margin-top:0">${on?'Your log lives in your Google Sheet and is also kept on this device, so it works offline and catches up when you’re back online.':'Until you connect a sheet, your log is saved in this browser only. Add the app to your Home Screen so iPhone keeps it, and copy a backup now and then.'}</p><button class="sm" id="copy">Copy backup to clipboard</button> <span class="toast" id="copied"></span><details><summary>Restore from a backup</summary><textarea id="imp" placeholder="Paste a backup here"></textarea><button class="sm" id="doimp" style="margin-top:8px">Restore (replaces matching days)</button> <span class="toast" id="impmsg"></span></details></div>`;
+ h+=`</div><h2 class="sec">Your data</h2><div class="card"><p class="hint" style="margin-top:0">${on?'Your log lives in your Google Sheet and is also kept on this device, so it works offline and catches up when you’re back online.':'Until you connect a sheet, your log is saved in this browser only. Add the app to your Home Screen so iPhone keeps it, and copy a backup now and then.'}</p><button class="sm" id="copy">Copy backup to clipboard</button> <span class="toast" id="copied"></span><details><summary>Restore from a backup</summary><textarea id="imp" placeholder="Paste a backup here"></textarea><button class="sm" id="doimp" style="margin-top:8px">Restore (replaces matching days)</button> <span class="toast" id="impmsg"></span></details></div><h2 class="sec">Start over</h2><div class="card"><p class="hint" style="margin-top:0">Clears every logged workout, lift note, training max and ladder rung${on?', here and in your Google Sheet. Other connected devices clear when they next sync':' on this device'}. Your schedule, units and rest times stay.</p><button class="sm" id="resetall">Reset all progress</button>${hasUndo()?' <button class="sm" id="undoreset">Undo last reset</button>':''} <span class="toast" id="resetmsg"></span></div>`;
  return h;
 }
 
@@ -703,6 +722,10 @@ app.addEventListener('click',e=>{
   pull(true).then(r=>{if(r&&r.ok){try{localStorage.setItem(CONN,JSON.stringify(conn))}catch(e){}for(const id of['settings','notes',...Object.keys(S.sessions).map(k=>'s-'+k)])if(docFor(id)&&!r.docs.some(d=>d.id===id))dirty.add(id);saveDirty();flush();render()}else{conn={url:'',key:''};ready=false;$('#syncst').textContent=r?(SYNC[r.error]||'The script answered with an error.'):'Couldn’t reach that URL. Check it and that the deployment allows Anyone.'}});return}
  if(t.id==='syncnow'){pull().then(()=>flush());return}
  if(t.id==='disc'){if(t.dataset.sure){conn={url:'',key:''};ready=false;try{localStorage.removeItem(CONN)}catch(e){}setSync('local');render()}else{t.dataset.sure=1;t.textContent='Tap again to disconnect'}return}
+ if(t.id==='resetall'){
+  if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tap again to clear everything';return}
+  const ok=resetAll();render();$('#resetmsg').textContent=ok?'Progress cleared ✓':'Couldn’t keep an undo copy, so nothing was cleared.';return}
+ if(t.id==='undoreset'){undoReset();render();$('#resetmsg').textContent='Progress restored ✓';return}
  if(t.id==='copy'){navigator.clipboard.writeText(JSON.stringify({app:'lift2027',v:1,settings:S.settings,sessions:S.sessions,notes:S.notes})).then(()=>$('#copied').textContent='Copied ✓',()=>$('#copied').textContent='Copy blocked here — select all in the restore box instead');return}
  if(t.id==='doimp'){try{const x=JSON.parse($('#imp').value);if(x.app!=='lift2027')throw 0;if(x.settings){S.settings={...structuredClone(DEF),...x.settings};save('settings')}if(x.notes){S.notes={...S.notes,...x.notes};save('notes')}let n=0;for(const k in x.sessions||{}){if(/^\d{4}-\d\d-\d\d$/.test(k)){S.sessions[k]=x.sessions[k];save('s-'+k);n++}}$('#impmsg').textContent=`Restored ${n} days ✓`}catch(err){$('#impmsg').textContent='That doesn’t look like a backup from this app.'}return}
 });
